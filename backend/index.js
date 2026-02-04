@@ -1,6 +1,6 @@
 /**
  * SpeakApp API Server v1.0 - Production Ready
- * Fixed for Vercel + Render Deployment
+ * Fixed for Vercel + Render Deployment (CORS Updated)
  */
 
 const express = require('express');
@@ -34,16 +34,17 @@ const config = {
 };
 
 // ═══════════════════════════════════════════════════════════════
-// CORS CONFIGURATION (The Fix)
+// CORS CONFIGURATION (Critical Fix)
 // ═══════════════════════════════════════════════════════════════
 
-// ⚠️ UPDATE THIS ARRAY WITH YOUR VERCEL URL
+// ⚠️ I added your specific Vercel URL here
 const allowedOrigins = [
-  "http://localhost:5173",                     // Local development
-  "http://localhost:3000",                     // Local development alternate
-  "https://speak-app-5cbs.onrender.com",       // This backend (Render)
-  "https://ani.vercel.app",                    // <--- CHECK THIS: Your Vercel URL
-  "https://ani-git-main-anirudhanavale10-svg.vercel.app" // <--- CHECK THIS: Your Vercel Branch URL
+  "http://localhost:5173",                       // Local development
+  "http://localhost:3000",                       // Local development alternate
+  "https://speak-app-5cbs.onrender.com",         // This backend (Render)
+  "https://ani.vercel.app",                      // Main Vercel Alias
+  "https://ani-six-pearl.vercel.app",            // <--- ✅ YOUR EXACT URL FROM SCREENSHOT
+  "https://ani-git-main-anirudhanavale10-svg.vercel.app" // Vercel Branch URL
 ];
 
 const corsOptions = {
@@ -112,6 +113,7 @@ async function initDatabase() {
       CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
     `);
 
+    // Create admin user if not exists
     const admin = await client.query("SELECT 1 FROM users WHERE email='admin@speakapp.io'");
     if (admin.rows.length === 0) {
       const hash = await bcrypt.hash('admin123', 10);
