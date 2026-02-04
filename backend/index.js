@@ -1,6 +1,6 @@
 /**
  * SpeakApp API Server v1.0 - Production Ready
- * For deployment on Kali Linux / Debian / Ubuntu / Windows
+ * Fixed for Vercel + Render Deployment
  */
 
 const express = require('express');
@@ -16,11 +16,11 @@ const fs = require('fs');
 require("dotenv").config();
 
 // ═══════════════════════════════════════════════════════════════
-// CONFIGURATION (from environment or defaults)
+// CONFIGURATION
 // ═══════════════════════════════════════════════════════════════
 
 const config = {
-  port: process.env.PORT || 3001,
+  port: process.env.PORT || 10000, // Render uses 10000 by default
   host: process.env.HOST || '0.0.0.0',
   jwtSecret: process.env.JWT_SECRET || 'speakapp-secret-change-in-production',
   db: {
@@ -34,24 +34,52 @@ const config = {
 };
 
 // ═══════════════════════════════════════════════════════════════
+// CORS CONFIGURATION (The Fix)
+// ═══════════════════════════════════════════════════════════════
+
+// ⚠️ UPDATE THIS ARRAY WITH YOUR VERCEL URL
+const allowedOrigins = [
+  "http://localhost:5173",                     // Local development
+  "http://localhost:3000",                     // Local development alternate
+  "https://speak-app-5cbs.onrender.com",       // This backend (Render)
+  "https://ani.vercel.app",                    // <--- CHECK THIS: Your Vercel URL
+  "https://ani-git-main-anirudhanavale10-svg.vercel.app" // <--- CHECK THIS: Your Vercel Branch URL
+];
+
+const corsOptions = {
+  origin: function (origin, callback) {
+    // Allow requests with no origin (like mobile apps or curl requests)
+    if (!origin) return callback(null, true);
+    
+    if (allowedOrigins.indexOf(origin) !== -1 || origin.includes("vercel.app")) {
+      callback(null, true);
+    } else {
+      console.log("Blocked by CORS:", origin);
+      callback(new Error('Not allowed by CORS'));
+    }
+  },
+  methods: ["GET", "POST"],
+  credentials: true
+};
+
+// ═══════════════════════════════════════════════════════════════
 // DATABASE CONNECTION
 // ═══════════════════════════════════════════════════════════════
 
-// Database connection with proper SSL handling for local development
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
-  ssl: process.env.NODE_ENV === 'production' && process.env.DATABASE_URL?.includes("render.com")
+  ssl: process.env.DATABASE_URL?.includes("neon.tech") || process.env.DATABASE_URL?.includes("render.com")
     ? { rejectUnauthorized: false }
     : false,
-  // Fallback to individual config if DATABASE_URL is not set
-  host: !process.env.DATABASE_URL ? config.db.host : undefined,
-  port: !process.env.DATABASE_URL ? config.db.port : undefined,
-  user: !process.env.DATABASE_URL ? config.db.user : undefined,
-  password: !process.env.DATABASE_URL ? config.db.password : undefined,
-  database: !process.env.DATABASE_URL ? config.db.database : undefined,
 });
 
 async function initDatabase() {
+  // Only connect if DATABASE_URL exists to prevent crashes during build
+  if (!process.env.DATABASE_URL) {
+      console.log("⚠️ No DATABASE_URL found, skipping DB init.");
+      return;
+  }
+  
   const client = await pool.connect();
   try {
     console.log('📦 Setting up database...');
@@ -84,7 +112,6 @@ async function initDatabase() {
       CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
     `);
 
-    // Create admin user if not exists
     const admin = await client.query("SELECT 1 FROM users WHERE email='admin@speakapp.io'");
     if (admin.rows.length === 0) {
       const hash = await bcrypt.hash('admin123', 10);
@@ -96,40 +123,34 @@ async function initDatabase() {
     }
 
     console.log('✅ Database ready');
+  } catch (err) {
+      console.error("Database Init Error:", err);
   } finally {
     client.release();
   }
 }
 
 // ═══════════════════════════════════════════════════════════════
-// EXPRESS + SOCKET.IO
+// SERVER SETUP
 // ═══════════════════════════════════════════════════════════════
 
 const app = express();
 app.set('trust proxy', 1);
-const server = createServer(app);
 
-// CORS configuration - allow both production and dev server
-const corsOrigin = process.env.CORS_ORIGIN || "https://speakappv2.onrender.com";
-
-const corsOptions = {
-  origin: corsOrigin,
-  methods: ["GET", "POST"],
-};
-
-app.use(cors(corsOptions));
-
-
-
-const io = new Server(server, {
-  cors: {
-    origin: "https://speakappv2.onrender.com",
-    methods: ["GET", "POST"],
-  },
-});
-
+// Apply CORS to Express
 app.use(cors(corsOptions));
 app.use(express.json());
+
+const server = createServer(app);
+
+// Apply CORS to Socket.IO (Crucial for Real-time)
+const io = new Server(server, {
+  cors: {
+    origin: allowedOrigins,
+    methods: ["GET", "POST"],
+    credentials: true
+  },
+});
 
 // Serve frontend static files
 if (fs.existsSync(config.frontendPath)) {
@@ -163,7 +184,6 @@ const roomData = room => room ? {
 // REST API ROUTES
 // ═══════════════════════════════════════════════════════════════
 
-// Health check
 app.get("/health", (req, res) => {
   res.status(200).json({
     status: "online",
@@ -173,7 +193,6 @@ app.get("/health", (req, res) => {
 
 app.get('/api', (req, res) => res.json({ app: 'SpeakApp', version: '1.0' }));
 
-// Login
 app.post('/api/auth/login', async (req, res) => {
   try {
     const { email, password } = req.body;
@@ -196,7 +215,6 @@ app.post('/api/auth/login', async (req, res) => {
   }
 });
 
-// Register
 app.post('/api/auth/register', async (req, res) => {
   try {
     const { email, password, name, company } = req.body;
@@ -217,7 +235,6 @@ app.post('/api/auth/register', async (req, res) => {
   }
 });
 
-// Get current user
 app.get('/api/auth/me', async (req, res) => {
   try {
     const token = req.headers.authorization?.split(' ')[1];
@@ -233,7 +250,6 @@ app.get('/api/auth/me', async (req, res) => {
   }
 });
 
-// Admin stats
 app.get('/api/admin/stats', async (req, res) => {
   try {
     const token = req.headers.authorization?.split(' ')[1];
@@ -462,8 +478,8 @@ async function start() {
     console.error("⚠️ DB init failed, starting server anyway:", err.message);
   }
 
-  server.listen(process.env.PORT || 10000, () => {
-    console.log("Server running");
+  server.listen(config.port, () => {
+    console.log(`Server running on port ${config.port}`);
   });
 }
 
